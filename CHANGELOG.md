@@ -12,6 +12,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
 ### Changed
 - Loading a campaign that already has your presets no longer makes a burst of clicking sounds. The mod
   remembers in the savegame which presets it applied, and does nothing if they haven't changed.
