@@ -1,0 +1,22 @@
+# Changelog
+
+Release steps:
+1. Run `tools/mock_test.py`.
+2. With the game closed, run `tools/build_pack.py src dist/camera_presets.pack` and copy the pack to the
+   game's `data` folder. Check it in-game.
+3. Bump `version` in `pyproject.toml`; move the Unreleased notes under `## [X.Y.Z] - YYYY-MM-DD`.
+4. Commit as `<summary> (X.Y.Z)` and tag: `git tag -a vX.Y.Z -m "vX.Y.Z"`.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+follows [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-16
+
+### Added
+- Applies your end-turn camera and animation speed presets, per faction group (player, allies, enemies,
+  neutrals) and character type (lords, fleets, heroes), when a campaign loads.
+- Presets are set in the Mod Configuration Tool and shared by all campaigns. They can be applied on every
+  load, once per campaign, or only by button.
+- Apply and Save buttons in the game's camera settings panel.
