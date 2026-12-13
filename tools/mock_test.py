@@ -159,7 +159,7 @@ function Uic:CurrentState() return (self.id == state.group) and "selected" or "a
 dl:Find("fleets").visible = false
 
 -- minimal MCT
-local mct_opts, registry_saves = {}, 0
+local mct_opts, registry_saves = { debug_log = { v = false, get_finalized_setting = function(self) return self.v end } }, 0
 local mct_mod = { get_option_by_key = function(_, k)
   mct_opts[k] = mct_opts[k] or { v = "unchanged",
     get_finalized_setting = function(self) return self.v end,
@@ -178,7 +178,7 @@ function __run_save()
   local n = 0
   while #queue > 0 and n < 10000 do local f = table.remove(queue, 1); f(); n = n + 1 end
   local keys = {}
-  for k, o in pairs(mct_opts) do if o.v ~= "unchanged" then table.insert(keys, k.." = "..o.v) end end
+  for k, o in pairs(mct_opts) do if o.v and o.v ~= "unchanged" then table.insert(keys, k.." = "..o.v) end end
   table.sort(keys)
   print("--- MCT after save (registry writes: "..registry_saves..", panel group restored to: "..state.group.."):")
   for _, k in ipairs(keys) do print("  "..k) end

@@ -5,4 +5,5 @@ __pycache__/
 # build output, test logs, extracted game reference files
 dist/
 test_logs/
+camera_presets_log.txt
 reference/
