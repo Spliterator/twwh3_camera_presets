@@ -8,8 +8,6 @@ import sys
 from lupa import luajit21
 
 SRC = os.path.join(os.path.dirname(__file__), "..", "src", "script")
-hidden_ok = (sys.argv[1] if len(sys.argv) > 1 else "1") == "1"
-need_open = (sys.argv[2] if len(sys.argv) > 2 else "0") == "1"
 
 MOCK = r"""
 local HIDDEN_OK, NEED_OPEN = ...
@@ -35,7 +33,18 @@ function Uic:Position() return 100, 10 end
 function Uic:Width() return 30 end
 function Uic:MoveTo() end
 function Uic:CreateComponent(id) return new(id, self) end
-function Uic:SimulateLClick() if self.on_click then self.on_click(self) end end
+-- every click (simulated or by the player) makes the game fire ComponentLClickUp
+local listeners, clicks = {}, {}
+local function fire(ev, context)
+  for _, l in ipairs(listeners[ev] or {}) do
+    if l.cond == true or l.cond(context) then l.fn(context) end
+  end
+end
+function Uic:SimulateLClick()
+  table.insert(clicks, self.id)
+  if self.on_click then self.on_click(self) end
+  fire("ComponentLClickUp", { string = self.id })
+end
 UIComponent = function(u) return u end
 
 local root = new("root")
@@ -46,7 +55,7 @@ local menu = new("menu_bar", root); local bg = new("buttongroup", menu)
 local open_btn = new("button_settings", bg); open_btn.on_click = function() panel.visible = true end
 local close_btn = new("button_close", panel); close_btn.on_click = function() panel.visible = false end
 new("button_lock", panel)
-local state = { group = "player", vals = {}, open = {} }
+local state = { group = "none", vals = {}, open = {} }
 local function usable() return HIDDEN_OK or panel.visible end
 local bl = new("buttons_list", panel)
 for _, g in ipairs({"apply_player","apply_allies","apply_enemies","apply_neutrals","apply_all","apply_current_faction"}) do
@@ -80,7 +89,11 @@ setmetatable(Uic, Uic)
 local base_get = Uic.GetStateText
 function Uic:GetStateText()
   if self.id == "dy_selected_txt" then
-    for k, s in pairs(dds) do if s == self then return state.vals[state.group.."/"..k] or "Medium" end end
+    for k, s in pairs(dds) do if s == self then
+      -- like the game: until a group button is clicked, the panel shows placeholder values
+      if state.group == "none" then return k:find("camera") and "Off" or "Normal" end
+      return state.vals[state.group.."/"..k] or (k:find("camera") and "Medium" or "Normal")
+    end end
   end
   return base_get(self)
 end
@@ -91,10 +104,10 @@ function find_uicomponent(u, ...)
   return u
 end
 
-local queue, listeners, first_tick, saved = {}, {}, {}, {}
+local queue, first_tick, saved = {}, {}, {}
 core = {
   get_ui_root = function() return root end,
-  add_listener = function(_, name, ev, cond, fn) listeners[ev] = listeners[ev] or {}; table.insert(listeners[ev], fn) end,
+  add_listener = function(_, name, ev, cond, fn) listeners[ev] = listeners[ev] or {}; table.insert(listeners[ev], { cond = cond, fn = fn }) end,
 }
 cm = {
   callback = function(_, f, t) table.insert(queue, f) end,
@@ -104,6 +117,31 @@ cm = {
   get_saved_value = function(_, k) return saved[k] end,
   set_saved_value = function(_, k, v) saved[k] = v end,
 }
+local function drain()
+  local n = 0
+  while #queue > 0 and n < 10000 do local f = table.remove(queue, 1); f(); n = n + 1 end
+  return n
+end
+-- test helpers (see test_apply.py)
+-- A new Lua state per load in the game: listeners, UI selection go; the savegame and camera settings stay.
+function __reload() listeners, first_tick, queue, clicks, state.group = {}, {}, {}, {}, "none" end
+function __first_tick() for _, f in ipairs(first_tick) do f() end drain() end
+function __fire(ev, id) fire(ev, { string = id }) drain() end
+function __take_clicks() local c = table.concat(clicks, " "); clicks = {}; return c end
+function __get(key) return state.vals[key] end
+function __set(key, v) state.vals[key] = v end
+function __player_sets(group, key, text)  -- the player changes a dropdown by hand
+  panel.visible = true
+  bl:Find(group):SimulateLClick()
+  for _, row in ipairs(dl:Find(key:match("^%a+")):Find("dropdown_"..key):Find("popup_menu"):Find("popup_list").kids) do
+    if row.id ~= "row_example" and row:Find("row_tx").text == text then
+      state.open[key] = true; row:SimulateLClick()
+    end
+  end
+  panel.visible = false
+  clicks = {}
+end
+
 function __run()
   for _, f in ipairs(first_tick) do f() end
   local n = 0
@@ -129,13 +167,14 @@ local mct_mod = { get_option_by_key = function(_, k)
   return mct_opts[k] end }
 local mct_obj = { get_mod_by_key = function() return mct_mod end,
   get_registry = function() return { save_registry_file = function() registry_saves = registry_saves + 1 end } end }
+function __set_mct(k, v) mct_mod:get_option_by_key(k).v = v end
 function __enable_mct() get_mct = function() return mct_obj end end
 
 function __run_save()
   -- user tweaks the panel by hand: allies lords camera High, viewing the enemies group
   state.vals["apply_allies/armies_camera"] = "High"
   state.group = "apply_enemies"
-  for _, f in ipairs(listeners["ComponentLClickUp"] or {}) do f({ string = "camera_presets_save_button" }) end
+  fire("ComponentLClickUp", { string = "camera_presets_save_button" })
   local n = 0
   while #queue > 0 and n < 10000 do local f = table.remove(queue, 1); f(); n = n + 1 end
   local keys = {}
@@ -146,13 +185,31 @@ function __run_save()
 end
 """
 
-lua = luajit21.LuaRuntime()
-lua.execute("package.path = ... .. \"/?.lua;\" .. package.path", os.path.abspath(os.path.join(SRC, "..")).replace("\\", "/"))
-lua.execute(MOCK, hidden_ok, need_open)
-os.chdir(os.environ.get("MOCK_CWD", "."))
-for rel in ("campaign/mod/camera_presets.lua",):
-    with open(os.path.join(SRC, rel), encoding="utf-8") as f:
+
+def load_mod(lua):
+    """Run the campaign script, as the game does on every campaign load."""
+    with open(os.path.join(SRC, "campaign/mod/camera_presets.lua"), encoding="utf-8") as f:
         lua.execute(f.read())
-lua.execute("__run()")
-if os.environ.get("MOCK_SAVE"):
-    lua.execute("__enable_mct(); __run_save()")
+
+
+def new_game(hidden_ok=True, need_open=False):
+    lua = luajit21.LuaRuntime()
+    src_root = os.path.abspath(os.path.join(SRC, "..")).replace("\\", "/")
+    lua.execute('package.path = ... .. "/?.lua;" .. package.path', src_root)
+    lua.execute(MOCK, hidden_ok, need_open)
+    load_mod(lua)
+    return lua
+
+
+def main():
+    hidden_ok = (sys.argv[1] if len(sys.argv) > 1 else "1") == "1"
+    need_open = (sys.argv[2] if len(sys.argv) > 2 else "0") == "1"
+    lua = new_game(hidden_ok, need_open)
+    os.chdir(os.environ.get("MOCK_CWD", "."))
+    lua.execute("__run()")
+    if os.environ.get("MOCK_SAVE"):
+        lua.execute("__enable_mct(); __run_save()")
+
+
+if __name__ == "__main__":
+    main()

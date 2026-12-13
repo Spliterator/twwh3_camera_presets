@@ -1,7 +1,7 @@
 # Changelog
 
 Release steps:
-1. Run `tools/mock_test.py`.
+1. Run `python -m unittest discover -s tools -p "test_*.py"`.
 2. With the game closed, run `tools/build_pack.py src dist/camera_presets.pack` and copy the pack to the
    game's `data` folder. Check it in-game.
 3. Bump `version` in `pyproject.toml`; move the Unreleased notes under `## [X.Y.Z] - YYYY-MM-DD`.
@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+### Changed
+- Loading a campaign that already has your presets no longer makes a burst of clicking sounds. The mod
+  remembers in the savegame which presets it applied, and does nothing if they haven't changed.
+- When it does need to check (first load, changed presets, after you've used the camera settings panel, or
+  the Apply button), it only clicks the settings that are different, plus one click per faction group.
 
 ## [0.1.0] - 2026-11-16
 

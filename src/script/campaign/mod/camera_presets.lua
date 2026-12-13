@@ -3,8 +3,10 @@
 -- The game has no script API for the end-turn camera settings, so this drives the camera settings
 -- panel (hud_campaign > settings_panel > camera_settings) with simulated clicks:
 --   1. click a faction-group button (apply_player / apply_allies / ...)
---   2. for each dropdown with a configured value, click the matching row in its popup list
+--   2. for each dropdown that doesn't show its configured value yet, click the matching row in its popup list
 --   3. read back the dropdown's displayed text to verify
+-- Every click makes a sound, and a group's values can't be read without clicking its button. So the presets
+-- last applied are remembered in the savegame, and loading a campaign that already has them clicks nothing.
 -- If verification fails, it retries with a more invasive strategy (open dropdown first; then open the panel).
 
 local defs = camera_presets_defs
@@ -26,6 +28,7 @@ end
 local LOG_PATH = "camera_presets_log.txt"
 local STEP_DELAY = 0.1   -- seconds between UI steps
 local SAVED_FLAG = "camera_presets_applied"
+local SAVED_PLAN = "camera_presets_applied_plan"   -- plan_signature() this campaign has, or false if unsure
 local BUTTON_ID = "camera_presets_apply_button"
 local SAVE_BUTTON_ID = "camera_presets_save_button"
 local ICON_APPLY = "ui/skins/warhammer3/icon_load.png"
@@ -104,6 +107,14 @@ local function build_plan()
     return plan
 end
 
+local function plan_signature(plan)
+    local parts = {}
+    for _, item in ipairs(plan) do
+        table.insert(parts, defs.option_key(item.group.key, item.cat.key, item.kind) .. "=" .. item.value)
+    end
+    return table.concat(parts, " ")
+end
+
 ---------------------------------------------------------------------------
 -- UI helpers
 ---------------------------------------------------------------------------
@@ -155,6 +166,18 @@ end
 
 local function selected_text(dd)
     return uic_text(find_uicomponent(dd, "dy_selected_txt"))
+end
+
+local function shows_value(dd, kind, val)
+    return normalize(selected_text(dd)) == normalize(target_text(kind, val))
+end
+
+-- Until a group button is selected the dropdowns show placeholder values ("Off" / "Normal").
+local function group_selected(group)
+    local btn = find_uicomponent(panel(), "buttons_list", group.button)
+    if not btn then return false end
+    local ok, st = pcall(function() return btn:CurrentState() end)
+    return ok and type(st) == "string" and st:lower():find("selected") ~= nil
 end
 
 local function find_row(dd, kind, val)
@@ -245,10 +268,18 @@ local function attempt(plan, strategy, on_result)
                 local label = defs.option_key(item.group.key, item.cat.key, item.kind) .. "=" .. item.value
                 -- find the row before opening: dropdown popups can be reparented when opened
                 local row_ref = nil
+                local already_set = false
                 table.insert(steps, function()
                     local dd = dropdown(item.cat.key, item.kind)
                     if not dd then
                         log("%s: dropdown not found", label)
+                        return
+                    end
+                    if not group_selected(item.group) then
+                        log("%s: group not shown as selected, can't trust the current value", label)
+                    elseif shows_value(dd, item.kind, item.value) then
+                        log("%s: already set", label)
+                        already_set = true
                         return
                     end
                     local row, note = find_row(dd, item.kind, item.value)
@@ -264,10 +295,11 @@ local function attempt(plan, strategy, on_result)
                     if row_ref then row_ref:SimulateLClick() end
                 end)
                 table.insert(steps, function()
+                    if already_set then return end
                     local dd = dropdown(item.cat.key, item.kind)
                     local got = dd and selected_text(dd) or "<no dropdown>"
                     local want = target_text(item.kind, item.value)
-                    if normalize(got) == normalize(want) then
+                    if dd and shows_value(dd, item.kind, item.value) then
                         log("%s: ok ('%s')", label, got)
                     else
                         log("%s: FAILED, dropdown shows '%s', wanted '%s'", label, got, want)
@@ -290,7 +322,8 @@ local function attempt(plan, strategy, on_result)
     run_steps(steps, function() on_result(failures) end)
 end
 
-local function apply(reason)
+-- check_panel: look at the panel even if this campaign is known to have these presets already
+local function apply(reason, check_panel)
     if running then
         log("apply (%s) ignored: already running", reason)
         return
@@ -305,9 +338,15 @@ local function apply(reason)
     local plan = build_plan()
     log("=== apply (%s): %d dropdowns to set", reason, #plan)
     if #plan == 0 then return end
+    local signature = plan_signature(plan)
+    if not check_panel and cm:get_saved_value(SAVED_PLAN) == signature then
+        log("=== this campaign already has these presets, nothing to do")
+        return
+    end
     if debug_enabled then dump_tree(panel(), 0, 6) end
 
     running = true
+    cm:set_saved_value(SAVED_PLAN, false)
     local order = {}
     if new_strategy_hint then table.insert(order, new_strategy_hint) end
     for _, s in ipairs(STRATEGIES) do
@@ -328,6 +367,7 @@ local function apply(reason)
                 log("=== done with strategy '%s'", strategy.name)
                 new_strategy_hint = strategy
                 cm:set_saved_value(SAVED_FLAG, true)
+                cm:set_saved_value(SAVED_PLAN, signature)
                 running = false
             else
                 log("strategy '%s': %d failed", strategy.name, #failures)
@@ -482,7 +522,7 @@ local function create_buttons()
 
     local apply_btn = add_panel_button(p, BUTTON_ID, ICON_APPLY,
         "Apply Camera Presets||Apply your saved camera presets to this campaign.",
-        x - 6, y, function() apply("button") end)
+        x - 6, y, function() apply("button", true) end)
     local ax = apply_btn:Position()
     add_panel_button(p, SAVE_BUTTON_ID, ICON_SAVE,
         "Save as Camera Presets||Save the current settings for every faction group as your presets, " ..
@@ -517,10 +557,27 @@ core:add_listener(
     true,
     function()
         if read_setting("apply_mode", defs.default_apply_mode) ~= "manual" then
-            cm:callback(function() apply("intro finished") end, 1)
+            cm:callback(function() apply("intro finished", true) end, 1)
         end
     end,
     false
+)
+
+-- The player may be changing settings by hand: check the panel again on the next load.
+-- Any click while the panel is open counts; at worst that costs a few group button clicks later.
+core:add_listener(
+    "camera_presets_hand_change",
+    "ComponentLClickUp",
+    function()
+        if running or not cm:get_saved_value(SAVED_PLAN) then return false end
+        local p = panel()
+        return p and p:Visible() or false
+    end,
+    function()
+        log("click while the camera settings panel is open: will check it on the next load")
+        cm:set_saved_value(SAVED_PLAN, false)
+    end,
+    true
 )
 
 -- Settings changed in MCT mid-campaign
