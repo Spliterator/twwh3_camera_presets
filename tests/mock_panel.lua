@@ -4,7 +4,7 @@
 -- What this assumes about the game. There is no CLAUDE.md, so "comment" means a comment in this repo's code:
 --   * Every simulated click counts as a player's click, fires ComponentLClickUp and makes a sound: comment.
 --   * A dropdown shows placeholders ("Off" / "Normal") until a group button is clicked: comment.
---   * The selected group button's state contains "selected": assumed from the code, not written down.
+--   * The selected group button's state contains "selected": the layout file has those states (2026-12-14).
 --   * Clicks work while the panel is hidden (hidden_ok): worked in-game 2026-11-16.
 --   * Rows work without opening their dropdown first (not need_open): assumed. The mod falls back if not.
 --   * Saved values and camera settings are kept in the savegame; listeners are not: how the game loads.

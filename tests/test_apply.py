@@ -142,11 +142,6 @@ def test_opens_the_panel_when_hidden_clicks_do_nothing(game):
     assert game.reload() == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: after clicking a row the mod checks the text but not that the group was selected, "
-    "so a placeholder passes for a preset 'Off' and the panel is never opened",
-)
 def test_placeholder_is_not_taken_for_the_preset(game):
     # With hidden clicks ignored the closed panel keeps showing "Off", whatever the setting is.
     game.g.hidden_ok = False

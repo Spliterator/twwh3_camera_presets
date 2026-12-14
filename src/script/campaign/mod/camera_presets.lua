@@ -299,10 +299,14 @@ local function attempt(plan, strategy, on_result)
                     local dd = dropdown(item.cat.key, item.kind)
                     local got = dd and selected_text(dd) or "<no dropdown>"
                     local want = target_text(item.kind, item.value)
-                    if dd and shows_value(dd, item.kind, item.value) then
+                    -- "Off" and "Normal" are also the placeholders, so the text only counts if the group is
+                    -- selected. With the panel open there is nothing left to fall back to: accept the text.
+                    local real = strategy.open_panel or group_selected(item.group)
+                    if dd and real and shows_value(dd, item.kind, item.value) then
                         log("%s: ok ('%s')", label, got)
                     else
-                        log("%s: FAILED, dropdown shows '%s', wanted '%s'", label, got, want)
+                        log("%s: FAILED, dropdown shows '%s', wanted '%s', group selected: %s", label, got, want,
+                            tostring(group_selected(item.group)))
                         table.insert(failures, label)
                     end
                 end)

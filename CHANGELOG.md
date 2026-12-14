@@ -12,6 +12,12 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-14
+
+### Fixed
+- If the game ignored the mod's hidden clicks, a preset of "Off" or "Normal" could be reported as applied when it
+  wasn't. The mod now checks that the right faction group was selected, and otherwise opens the panel and tries again.
+
 ## [0.1.1] - 2026-12-13
 
 ### Changed

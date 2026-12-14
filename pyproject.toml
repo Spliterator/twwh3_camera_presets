@@ -1,6 +1,6 @@
 [project]
 name = "twwh3-camera-presets"
-version = "0.1.1"
+version = "0.1.2"
 description = "Total War: Warhammer III mod: applies your end-turn camera and animation speed presets to every campaign"
 requires-python = ">=3.13"
 # tools only (the mod itself is Lua): the shared twwh3_tools, the tests and the thumbnail
