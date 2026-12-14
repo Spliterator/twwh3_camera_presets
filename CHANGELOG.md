@@ -1,9 +1,9 @@
 # Changelog
 
 Release steps:
-1. Run `python -m unittest discover -s tools -p "test_*.py"`.
-2. With the game closed, run `tools/build_pack.py src dist/camera_presets.pack` and copy the pack to the
-   game's `data` folder. Check it in-game.
+1. Run `python -m pytest`.
+2. With the game closed, run `tools/wh3.py deploy` (builds `dist/camera_presets.pack` and copies it to the
+   game's `data` folder). Check it in-game.
 3. Bump `version` in `pyproject.toml`; move the Unreleased notes under `## [X.Y.Z] - YYYY-MM-DD`.
 4. Commit as `<summary> (X.Y.Z)` and tag: `git tag -a vX.Y.Z -m "vX.Y.Z"`.
 
